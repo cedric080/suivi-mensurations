@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Suivi de mes mensurations</title>
+<meta name="claude:search" content="Page personnelle pour saisir ses mensurations (poids, tour de taille, hanches, poitrine, bras, cuisse) et suivre leur évolution dans le temps avec une courbe, un historique et le calcul de l’IMC. Les données restent dans le navigateur, avec export et import. Proche d’un carnet de suivi de poids.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mensurations">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#4a35a8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{--bg:#f5f4fb;--surface:#fff;--ink:#241b4d;--muted:#6b6590;--line:#dcd8ee;--accent:#5b43c4;--accent-ink:#fff;--soft:#e9e5fa;--bad:#b4472f;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#14112a;--surface:#1d1940;--ink:#ece9fb;--muted:#a39ccc;--line:#342d66;--accent:#a898ff;--accent-ink:#1a1240;--soft:#2a2358;--bad:#ef8a72}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#14112a;--surface:#1d1940;--ink:#ece9fb;--muted:#a39ccc;--line:#342d66;--accent:#a898ff;--accent-ink:#1a1240;--soft:#2a2358;--bad:#ef8a72}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,"SF Pro Text","Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:0;letter-spacing:-.01em}
+.brand{display:flex;align-items:center;gap:12px;margin:8px 0 6px}
+.brand img{border-radius:10px}
+.ver{margin-left:auto;font-size:.8rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+footer{text-align:center;color:var(--muted);font-size:.8rem;margin-top:8px}
+h2{font-size:1.05rem;margin:0 0 12px}
+.sub{color:var(--muted);margin:0 0 20px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:3px}
+input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 14px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tabs button{padding:6px 12px;font-size:.9rem}
+.tabs button[aria-pressed="true"]{background:var(--soft);border-color:var(--accent);color:var(--ink);font-weight:700}
+.stats{display:flex;flex-wrap:wrap;gap:24px;margin-bottom:8px}
+.stats b{display:block;font-size:1.5rem;line-height:1.2}
+.stats span{font-size:.85rem;color:var(--muted)}
+svg{width:100%;height:auto;display:block}
+.empty{color:var(--muted);padding:24px 0;text-align:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem;white-space:nowrap}
+th,td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--muted)}
+td button{padding:3px 8px;font-size:.8rem}
+td button.sure{color:var(--bad);border-color:var(--bad)}
+textarea{min-height:90px;font-size:.8rem}
+.msg{font-size:.9rem;color:var(--muted);min-height:1.3em;margin-top:8px}
+.note{font-size:.85rem;color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){button{transition:background .15s}}
+</style>
+</head>
+<body>
+<main>
+<div class="brand"><img src="icon.svg" alt="" width="44" height="44"><h1>Suivi de mes mensurations</h1><span class="ver" id="ver"></span></div>
+<p class="sub">Une mesure par date, une courbe par indicateur. Tout reste enregistré sur cet appareil.</p>
+
+<section aria-labelledby="t-add">
+<h2 id="t-add">Nouvelle mesure</h2>
+<div class="grid">
+<div><label for="f-date">Date</label><input id="f-date" type="date"></div>
+<div><label for="f-weight">Poids (kg)</label><input id="f-weight" type="number" step="0.1" inputmode="decimal"></div>
+<div><label for="f-waist">Tour de taille (cm)</label><input id="f-waist" type="number" step="0.5" inputmode="decimal"></div>
+<div><label for="f-hips">Hanches (cm)</label><input id="f-hips" type="number" step="0.5" inputmode="decimal"></div>
+<div><label for="f-chest">Poitrine (cm)</label><input id="f-chest" type="number" step="0.5" inputmode="decimal"></div>
+<div><label for="f-arm">Bras (cm)</label><input id="f-arm" type="number" step="0.5" inputmode="decimal"></div>
+<div><label for="f-thigh">Cuisse (cm)</label><input id="f-thigh" type="number" step="0.5" inputmode="decimal"></div>
+<div><label for="f-height">Taille (cm)</label><input id="f-height" type="number" step="1" inputmode="numeric"></div>
+</div>
+<div style="margin-top:10px"><label for="f-note">Note (facultatif)</label><input id="f-note" type="text" maxlength="120"></div>
+<div class="row"><button class="primary" id="save">Enregistrer la mesure</button></div>
+<div class="msg" id="msg" role="status"></div>
+</section>
+
+<section aria-labelledby="t-chart">
+<h2 id="t-chart">Évolution</h2>
+<div class="tabs" id="tabs"></div>
+<div class="stats" id="stats"></div>
+<div id="chart"></div>
+</section>
+
+<section aria-labelledby="t-hist">
+<h2 id="t-hist">Historique</h2>
+<div class="scroll" id="hist"></div>
+</section>
+
+<section aria-labelledby="t-bk">
+<h2 id="t-bk">Sauvegarde</h2>
+<p class="note" style="margin-top:0">Les données sont propres à ce navigateur. Pour les garder en sécurité ou les passer sur un autre appareil, copiez le texte ci-dessous, puis collez-le là-bas.</p>
+<textarea id="bk" aria-label="Données exportées"></textarea>
+<div class="row"><button id="copy">Copier mes données</button><button id="imp">Importer ce texte</button></div>
+<div class="msg" id="bkmsg" role="status"></div>
+</section>
+<footer id="foot"></footer>
+</main>
+
+<script>
+(function(){
+var VERSION="1.0.0",VDATE="9 décembre 2026";
+var KEY="suivi-mensurations-v1";
+var M=[["weight","Poids","kg"],["waist","Taille","cm"],["hips","Hanches","cm"],["chest","Poitrine","cm"],["arm","Bras","cm"],["thigh","Cuisse","cm"],["bmi","IMC",""]];
+var S={height:"",entries:[]},cur="weight",pendingDel=null;
+var $=function(i){return document.getElementById(i)};
+function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(d&&Array.isArray(d.entries))S=d}}catch(e){}}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){$("msg").textContent="Enregistrement impossible sur ce navigateur : pensez à copier vos données dans la sauvegarde."}}
+function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function fr(d){var p=d.split("-");return p[2]+"/"+p[1]+"/"+p[0]}
+function num(v){var n=parseFloat(String(v).replace(",","."));return isNaN(n)?null:n}
+function f1(n){return (Math.round(n*10)/10).toString().replace(".",",")}
+function bmi(e){var h=num(S.height);if(!h||!e.weight)return null;var m=h/100;return e.weight/(m*m)}
+function val(e,k){return k==="bmi"?bmi(e):(e[k]==null?null:e[k])}
+function sorted(){return S.entries.slice().sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0})}
+
+function renderTabs(){
+ $("tabs").innerHTML="";
+ M.forEach(function(m){var b=document.createElement("button");b.textContent=m[1];b.setAttribute("aria-pressed",m[0]===cur);
+  b.onclick=function(){cur=m[0];render()};$("tabs").appendChild(b)});
+}
+function renderChart(){
+ var m=M.filter(function(x){return x[0]===cur})[0],u=m[2]?" "+m[2]:"";
+ var pts=sorted().map(function(e){return{d:e.date,v:val(e,cur)}}).filter(function(p){return p.v!=null});
+ var st=$("stats"),ch=$("chart");
+ if(cur==="bmi"&&!num(S.height)){st.innerHTML="";ch.innerHTML='<div class="empty">Renseignez votre taille (cm) dans une mesure pour calculer l’IMC.</div>';return}
+ if(!pts.length){st.innerHTML="";ch.innerHTML='<div class="empty">Aucune valeur pour l’instant. Ajoutez une première mesure ci-dessus.</div>';return}
+ var a=pts[0].v,z=pts[pts.length-1].v,diff=z-a;
+ st.innerHTML='<div><b>'+f1(a)+u+'</b><span>Départ</span></div><div><b>'+f1(z)+u+'</b><span>Dernière mesure</span></div><div><b>'+(diff>0?"+":"")+f1(diff)+u+'</b><span>Variation</span></div>';
+ if(pts.length<2){ch.innerHTML='<div class="empty">Ajoutez une deuxième mesure pour voir la courbe.</div>';return}
+ var W=600,H=250,L=44,R=14,T=14,B=30;
+ var vs=pts.map(function(p){return p.v}),mn=Math.min.apply(null,vs),mx=Math.max.apply(null,vs);
+ if(mx-mn<1){mn-=.5;mx+=.5}var pad=(mx-mn)*.12;mn-=pad;mx+=pad;
+ var t0=new Date(pts[0].d).getTime(),t1=new Date(pts[pts.length-1].d).getTime(),span=(t1-t0)||1;
+ function X(d){return L+(new Date(d).getTime()-t0)/span*(W-L-R)}
+ function Y(v){return T+(1-(v-mn)/(mx-mn))*(H-T-B)}
+ var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Courbe : '+m[1]+'">';
+ for(var i=0;i<4;i++){var gv=mn+(mx-mn)*i/3,gy=Y(gv);
+  s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+gy+'" y2="'+gy+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(gy+4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+f1(gv)+'</text>'}
+ s+='<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" points="'+pts.map(function(p){return X(p.d).toFixed(1)+","+Y(p.v).toFixed(1)}).join(" ")+'"/>';
+ pts.forEach(function(p){s+='<circle cx="'+X(p.d).toFixed(1)+'" cy="'+Y(p.v).toFixed(1)+'" r="4" fill="var(--accent)"><title>'+fr(p.d)+" : "+f1(p.v)+u+'</title></circle>'});
+ s+='<text x="'+L+'" y="'+(H-8)+'" font-size="11" fill="var(--muted)">'+fr(pts[0].d)+'</text><text x="'+(W-R)+'" y="'+(H-8)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+fr(pts[pts.length-1].d)+'</text></svg>';
+ ch.innerHTML=s;
+}
+function renderHist(){
+ var es=sorted().reverse(),h=$("hist");
+ if(!es.length){h.innerHTML='<div class="empty">Votre historique apparaîtra ici.</div>';return}
+ var t='<table><thead><tr><th>Date</th><th>Poids</th><th>Taille</th><th>Hanches</th><th>Poitrine</th><th>Bras</th><th>Cuisse</th><th>IMC</th><th></th></tr></thead><tbody>';
+ es.forEach(function(e){var b=bmi(e);
+  function c(v){return '<td>'+(v==null?"–":f1(v))+'</td>'}
+  t+='<tr><td title="'+(e.note?String(e.note).replace(/"/g,"&quot;"):"")+'">'+fr(e.date)+'</td>'+c(e.weight)+c(e.waist)+c(e.hips)+c(e.chest)+c(e.arm)+c(e.thigh)+c(b)+
+   '<td><button data-id="'+e.id+'"'+(pendingDel===e.id?' class="sure">Confirmer':'>Supprimer')+'</button></td></tr>'});
+ h.innerHTML=t+'</tbody></table>';
+ Array.prototype.forEach.call(h.querySelectorAll("button"),function(b){b.onclick=function(){
+  var id=b.getAttribute("data-id");
+  if(pendingDel===id){S.entries=S.entries.filter(function(e){return e.id!==id});pendingDel=null;persist();render()}
+  else{pendingDel=id;renderHist()}}});
+}
+function renderBk(){$("bk").value=JSON.stringify(S)}
+function render(){renderTabs();renderChart();renderHist();renderBk()}
+
+$("save").onclick=function(){
+ var e={id:String(Date.now()),date:$("f-date").value||today(),weight:num($("f-weight").value),waist:num($("f-waist").value),hips:num($("f-hips").value),chest:num($("f-chest").value),arm:num($("f-arm").value),thigh:num($("f-thigh").value),note:$("f-note").value.trim()};
+ var h=num($("f-height").value);if(h)S.height=h;
+ if([e.weight,e.waist,e.hips,e.chest,e.arm,e.thigh].every(function(v){return v==null})){$("msg").textContent="Saisissez au moins une valeur avant d’enregistrer.";return}
+ var same=S.entries.filter(function(x){return x.date===e.date})[0];
+ if(same){["weight","waist","hips","chest","arm","thigh"].forEach(function(k){if(e[k]!=null)same[k]=e[k]});if(e.note)same.note=e.note;$("msg").textContent="Mesure du "+fr(e.date)+" mise à jour."}
+ else{S.entries.push(e);$("msg").textContent="Mesure du "+fr(e.date)+" enregistrée."}
+ ["weight","waist","hips","chest","arm","thigh","note"].forEach(function(k){$("f-"+k).value=""});
+ persist();render();
+};
+$("copy").onclick=function(){var t=$("bk");t.select();var ok=false;
+ try{if(navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true}}catch(e){}
+ if(!ok){try{ok=document.execCommand("copy")}catch(e){}}
+ $("bkmsg").textContent=ok?"Données copiées. Collez-les dans un fichier ou un message pour les garder.":"Sélectionnez le texte et copiez-le manuellement."};
+$("imp").onclick=function(){
+ try{var d=JSON.parse($("bk").value);if(!d||!Array.isArray(d.entries))throw 0;
+  S={height:d.height||"",entries:d.entries};persist();render();$("bkmsg").textContent=S.entries.length+" mesure(s) importée(s).";if(S.height)$("f-height").value=S.height}
+ catch(e){$("bkmsg").textContent="Ce texte n’est pas une sauvegarde valide."}};
+
+$("ver").textContent="v"+VERSION;$("foot").textContent="Version "+VERSION+" · "+VDATE;
+if("serviceWorker" in navigator&&location.protocol==="https:"){try{navigator.serviceWorker.register("sw.js?v="+VERSION)}catch(e){}}
+load();$("f-date").value=today();if(S.height)$("f-height").value=S.height;render();
+})();
+</script>
+</body>
+</html>
