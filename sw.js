@@ -1,4 +1,4 @@
-// app-version: 1.4
+// app-version: 1.5
 // La version vient de l'adresse d'enregistrement (sw.js?v=...) : un seul endroit à changer, dans index.html
 const V = new URL(self.location).searchParams.get("v") || "0";
 const CACHE = "mensurations-" + V;
