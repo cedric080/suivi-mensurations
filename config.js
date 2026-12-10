@@ -1,4 +1,4 @@
-// app-version: 1.3
+// app-version: 1.4
 // Configuration Firebase du projet « mensurations ».
 // Ces valeurs ne sont pas secrètes : la sécurité repose sur les règles du fichier firestore.rules.
 window.APP_CONFIG = {

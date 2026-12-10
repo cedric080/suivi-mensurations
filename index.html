@@ -33,7 +33,12 @@ h2{font-size:1.05rem;margin:0 0 12px}
 section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:3px}
-input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+input{min-width:0}
+.grid>div{min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+.grid.sm{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px 8px}
+.grid.sm label{font-size:.78rem;line-height:1.2}
+input,textarea,select{box-sizing:border-box;width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+.grid.sm input{padding:6px 8px;font-size:.95rem}
 input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button{font:inherit;font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 14px;cursor:pointer}
 button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -95,6 +100,7 @@ td button.lnk{border:none;background:none;padding:0;color:var(--accent);text-dec
 <div id="app" hidden>
 <section aria-labelledby="t-add">
 <h2 id="t-add">Nouvelle mesure</h2>
+<div class="row" style="margin:0 0 14px"><button id="rep">Importer un rapport FitDays (image)</button><input id="repf" type="file" accept="image/*" hidden><span class="note" id="repst" role="status"></span></div>
 <div class="grid">
 <div><label for="f-date">Date</label><input id="f-date" type="date"></div>
 <div><label for="f-weight">Poids (kg)</label><input id="f-weight" type="number" step="0.1" inputmode="decimal"></div>
@@ -141,7 +147,7 @@ td button.lnk{border:none;background:none;padding:0;color:var(--accent);text-dec
 <script src="firebase-firestore-compat.js"></script>
 <script>
 (function(){
-var VERSION="1.3.0",VDATE="10 décembre 2026";
+var VERSION="1.4.0",VDATE="10 décembre 2026";
 var PFX="suivi-mensurations-u-";
 var META=[];
 function add(g,list){list.forEach(function(x){META.push({k:x[0],l:x[1],u:x[2]||"",d:x[3]==null?1:x[3],g:g})})}
@@ -221,7 +227,7 @@ function buildMetric(){var sel=$("metric"),last="",og=null;
  sel.onchange=function(){cur=sel.value;render()}}
 function buildExtra(){var box=$("extra");
  EXTRA.forEach(function(g){var det=document.createElement("details"),sm=document.createElement("summary");sm.textContent=g;det.appendChild(sm);
-  var gr=document.createElement("div");gr.className="grid";gr.style.marginTop="10px";
+  var gr=document.createElement("div");gr.className="grid sm";gr.style.marginTop="10px";
   META.filter(function(m){return m.g===g}).forEach(function(m){var d=document.createElement("div"),lb=document.createElement("label"),inp=document.createElement("input");
    lb.htmlFor="f-"+m.k;lb.textContent=m.l+(m.u?" ("+m.u+")":"");inp.id="f-"+m.k;inp.type="number";inp.step="any";inp.setAttribute("inputmode","decimal");
    d.appendChild(lb);d.appendChild(inp);gr.appendChild(d)});
@@ -344,10 +350,93 @@ $("imp").onclick=function(){
   persist();render();sync();$("bkmsg").textContent=d.entries.length+" mesure(s) importée(s) et fusionnées."}
  catch(e){$("bkmsg").textContent="Ce texte n’est pas une sauvegarde valide."}};
 
+var RANGE={weight:[30,400],fat_kg:[1,300],fat_pct:[2,80],muscle_kg:[5,200],skel_kg:[3,120],visc:[1,60],water_kg:[5,200],bmr:[500,5000],body_age:[5,120],score:[0,150],bone_kg:[0.5,15],protein_kg:[1,60],subfat_pct:[1,80],asmi:[2,30],whr:[0.4,2]};
+function parseReport(text,words,W){
+ var out={},t=String(text).replace(/\r/g,"");
+ function nb(s){return parseFloat(String(s).replace(",","."))}
+ function grab(re){var m=t.match(re);return m?nb(m[1]):null}
+ function row(re){var m=t.match(new RegExp("^"+re+"[^\\n]*","mi"));if(!m)return[];return m[0].split(/\s+/).filter(function(x){return /^\d+[.,]\d+$/.test(x)}).map(nb)}
+ var dm=t.match(/Temps de test\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/);if(dm)out.date=dm[3]+"-"+dm[2]+"-"+dm[1];
+ var hm=t.match(/Hauteur\s*:?\s*(\d{2,3})\s*cm/i);if(hm)out.height=+hm[1];
+ var r;
+ r=row("Poids\\s+\\d");if(r.length)out.weight=r[0];
+ r=row("Masse grasse\\s+\\d");if(r.length){out.fat_kg=r[0];if(r.length>1)out.fat_pct=r[1]}
+ r=row("Masse osseuse\\s+\\d");if(r.length)out.bone_kg=r[0];
+ r=row("Masse de prot\\S*\\s+\\d");if(r.length)out.protein_kg=r[0];
+ r=row("Poids de l.eau\\s+\\d");if(r.length)out.water_kg=r[0];
+ r=row("Masse musculaire\\s+\\d");if(r.length)out.muscle_kg=r[0];
+ r=row("Muscle squelettique\\s+\\d");if(r.length)out.skel_kg=r[0];
+ var v;
+ v=grab(/Grade de graisse visc\S*\s+(\d+)/i);if(v!=null)out.visc=v;
+ v=grab(/Taux m\S*tabolique basal\s+(\d+)/i);if(v!=null)out.bmr=v;
+ v=grab(/[ÂAÀ]ge du corps\s+(\d+)/i);if(v!=null)out.body_age=v;
+ v=grab(/Graisse sous-cutan\S*\s+(\d+[.,]\d+)/i);if(v!=null)out.subfat_pct=v;
+ v=grab(/ASMI\s+(\d+[.,]\d+)/);if(v!=null)out.asmi=v;
+ v=grab(/WHR\s+(\d+[.,]\d+)/i);if(v!=null)out.whr=v;
+ v=grab(/(\d{1,3})\s*\/\s*1\s*0\s*0\s*Points/i);if(v!=null)out.score=v;
+ if(out.fat_pct==null&&out.fat_kg&&out.weight)out.fat_pct=Math.round(out.fat_kg/out.weight*1000)/10;
+ // analyse segmentaire : positions des chiffres autour du schéma
+ var ay=null,ey=null;
+ words.forEach(function(w){if(ay==null&&/segmentaire/i.test(w.t))ay=w.y0;if(ey==null&&/^Plage$/i.test(w.t))ey=w.y0});
+ var vals=[];
+ words.forEach(function(w){
+  if(!/^\d{1,2}[.,]\d$/.test(w.t))return;
+  if(ay!=null&&w.y0<ay)return;if(ey!=null&&w.y0>ey)return;if(w.x0>W*0.62)return;
+  var nx=words.filter(function(m){return m!==w&&m.x0>=w.x1-4&&m.x0-w.x1<80&&Math.abs(m.y0-w.y0)<25&&/^k/i.test(m.t)})[0];
+  if(nx)vals.push({v:nb(w.t),x:w.x0,y:w.y0});
+ });
+ [["fat",function(x){return x<W*0.29}],["mus",function(x){return x>=W*0.29}]].forEach(function(col){
+  var it=vals.filter(function(a){return col[1](a.x)}).sort(function(a,b){return a.y-b.y}),rows=[];
+  it.forEach(function(a){var last=rows[rows.length-1];if(last&&Math.abs(last[0].y-a.y)<60)last.push(a);else rows.push([a])});
+  rows.forEach(function(r){r.sort(function(a,b){return a.x-b.x})});
+  if(rows.length===3&&rows[0].length===2&&rows[1].length===1&&rows[2].length===2){
+   var p=col[0]+"_";out[p+"la"]=rows[0][0].v;out[p+"ra"]=rows[0][1].v;out[p+"tr"]=rows[1][0].v;out[p+"ll"]=rows[2][0].v;out[p+"rl"]=rows[2][1].v}
+ });
+ // contrôle de plausibilité
+ Object.keys(out).forEach(function(k){var rg=RANGE[k];if(!rg&&/^(fat|mus)_(la|ra|tr|ll|rl)$/.test(k))rg=[0.1,100];if(rg&&(out[k]<rg[0]||out[k]>rg[1]))delete out[k]});
+ return out;
+}
+
+function loadScript(src){return new Promise(function(ok,ko){if(window.Tesseract)return ok();var sc=document.createElement("script");sc.src=src;sc.onload=ok;sc.onerror=function(){ko(new Error("fichier "+src+" introuvable"))};document.head.appendChild(sc)})}
+async function readReport(file){
+ var st=$("repst"),btn=$("rep");btn.disabled=true;
+ try{
+  st.textContent="Préparation du lecteur…";
+  await loadScript("tesseract.min.js");
+  var simd=false;try{simd=WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))}catch(e){}
+  var base=new URL(".",location.href).href.replace(/\/$/,"");
+  var worker=await Tesseract.createWorker("fra",1,{workerPath:base+"/worker.min.js",corePath:base+(simd?"/tesseract-core-simd-lstm.wasm.js":"/tesseract-core-lstm.wasm.js"),langPath:base,gzip:true,workerBlobURL:false,
+   logger:function(m){if(m.status==="recognizing text")st.textContent="Lecture du rapport… "+Math.round(m.progress*100)+" %"}});
+  st.textContent="Lecture du rapport…";
+  var url=URL.createObjectURL(file),img=await new Promise(function(ok,ko){var i=new Image();i.onload=function(){ok(i)};i.onerror=function(){ko(new Error("image illisible"))};i.src=url});
+  var r=await worker.recognize(url,{},{text:true,blocks:true});
+  var words=[];(r.data.blocks||[]).forEach(function(b){(b.paragraphs||[]).forEach(function(p){(p.lines||[]).forEach(function(l){(l.words||[]).forEach(function(w){words.push({t:w.text,x0:w.bbox.x0,y0:w.bbox.y0,x1:w.bbox.x1,y1:w.bbox.y1})})})})});
+  var res=parseReport(r.data.text,words,img.naturalWidth);
+  await worker.terminate();URL.revokeObjectURL(url);
+  var n=0,missing=[];
+  META.forEach(function(m){if(m.k==="bmi"||m.k==="waist"||m.k==="hips"||m.k==="chest"||m.k==="arm"||m.k==="thigh")return;
+   if(res[m.k]!=null){$("f-"+m.k).value=res[m.k];n++}else missing.push((m.g.indexOf("par membre")>0?m.g+" – ":"")+m.l)});
+  if(res.date)$("f-date").value=res.date;
+  if(res.height)$("f-height").value=res.height;
+  if(res.weight!=null){$("f-weight").value=res.weight;n++}
+  Array.prototype.forEach.call(document.querySelectorAll("#extra details"),function(d){d.open=true});
+  if(!n){st.textContent="Aucune valeur reconnue : utilisez l’image du rapport FitDays (capture nette, sans zoom).";}
+  else{st.textContent=n+" valeurs lues"+(res.date?" (rapport du "+fr(res.date)+")":"")+". Vérifiez-les, puis cliquez sur « Enregistrer la mesure »."+(missing.length?" Non lues : "+missing.join(", ")+".":"")}
+ }catch(e){st.textContent="Lecture impossible : "+(e&&e.message?e.message:e)}
+ btn.disabled=false;$("repf").value="";
+}
+$("rep").onclick=function(){$("repf").click()};
+$("repf").onchange=function(){if(this.files&&this.files[0])readReport(this.files[0])};
+
 /* ---- vérification des fichiers ---- */
-var FILES=[["index.html","v"],["config.js","m"],["sw.js","m"],["manifest.webmanifest"],["icon.svg"],["icon-192.png"],["icon-512.png"],["apple-touch-icon.png"],["firebase-app-compat.js"],["firebase-auth-compat.js"],["firebase-firestore-compat.js"]];
+var FILES=[["index.html","v"],["config.js","m"],["sw.js","m"],["manifest.webmanifest"],["icon.svg"],["icon-192.png"],["icon-512.png"],["apple-touch-icon.png"],["firebase-app-compat.js"],["firebase-auth-compat.js"],["firebase-firestore-compat.js"],["tesseract.min.js"],["worker.min.js"],["tesseract-core-simd-lstm.wasm.js"],["tesseract-core-lstm.wasm.js"],["fra.traineddata.gz"]];
 function mm(v){return String(v).split(".").slice(0,2).join(".")}
 async function checkFiles(manual){
+ var b=$("chk");
+ if(manual){b.disabled=true;b.textContent="Vérification en cours…";var bx=$("fcheck");bx.className="alert ok";bx.innerHTML="<b>Vérification en cours…</b> un instant.";bx.hidden=false}
+ try{await checkRun(manual)}finally{b.disabled=false;b.textContent="Vérifier les fichiers de l’appli"}
+}
+async function checkRun(manual){
  var box=$("fcheck");
  function show(cls,html){box.className="alert"+(cls?" "+cls:"");box.innerHTML=html;box.hidden=false}
  if(location.protocol.indexOf("http")!==0){if(manual)show("","<b>Vérification impossible</b> : ouvrez l’appli depuis son adresse web.");return}
