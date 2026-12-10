@@ -55,6 +55,11 @@ td button{padding:3px 8px;font-size:.8rem}
 td button.sure{color:var(--bad);border-color:var(--bad)}
 textarea{min-height:90px;font-size:.8rem}
 .who{margin:0 0 4px}
+.alert{border:1px solid var(--bad);border-radius:12px;padding:12px 16px;margin-bottom:16px;background:var(--surface);font-size:.9rem}
+.alert b{color:var(--bad)}
+.alert ul{margin:6px 0 0;padding-left:20px}
+.alert.ok{border-color:var(--accent)}
+.alert.ok b{color:var(--accent)}
 .msg{font-size:.9rem;color:var(--muted);min-height:1.3em;margin-top:8px}
 .note{font-size:.85rem;color:var(--muted)}
 @media (prefers-reduced-motion:no-preference){button{transition:background .15s}}
@@ -64,6 +69,7 @@ textarea{min-height:90px;font-size:.8rem}
 <main>
 <div class="brand"><img src="icon.svg" alt="" width="44" height="44"><h1>Suivi de mes mensurations</h1><span class="ver" id="ver"></span></div>
 <p class="sub" id="sub"></p>
+<div class="alert" id="fcheck" role="status" hidden></div>
 <div class="note" id="syncst" role="status" style="margin:-12px 0 14px"></div>
 
 <section id="auth" hidden aria-labelledby="t-auth">
@@ -94,7 +100,7 @@ textarea{min-height:90px;font-size:.8rem}
 <div><label for="f-chest">Poitrine (cm)</label><input id="f-chest" type="number" step="0.5" inputmode="decimal"></div>
 <div><label for="f-arm">Bras (cm)</label><input id="f-arm" type="number" step="0.5" inputmode="decimal"></div>
 <div><label for="f-thigh">Cuisse (cm)</label><input id="f-thigh" type="number" step="0.5" inputmode="decimal"></div>
-<div><label for="f-height">Taille (cm)</label><input id="f-height" type="number" step="1" inputmode="numeric"></div>
+<div><label for="f-height">Ma taille (cm)</label><input id="f-height" type="number" step="1" inputmode="numeric"></div>
 </div>
 <div style="margin-top:10px"><label for="f-note">Note (facultatif)</label><input id="f-note" type="text" maxlength="120"></div>
 <div class="row"><button class="primary" id="save">Enregistrer la mesure</button></div>
@@ -122,6 +128,7 @@ textarea{min-height:90px;font-size:.8rem}
 </section>
 </div>
 <footer id="foot"></footer>
+<div class="row" style="justify-content:center"><button id="chk">Vérifier les fichiers de l’appli</button></div>
 </main>
 
 <script src="config.js"></script>
@@ -130,9 +137,9 @@ textarea{min-height:90px;font-size:.8rem}
 <script src="firebase-firestore-compat.js"></script>
 <script>
 (function(){
-var VERSION="1.2.0",VDATE="9 décembre 2026";
+var VERSION="1.2.1",VDATE="10 décembre 2026";
 var PFX="suivi-mensurations-u-";
-var M=[["weight","Poids","kg"],["waist","Taille","cm"],["hips","Hanches","cm"],["chest","Poitrine","cm"],["arm","Bras","cm"],["thigh","Cuisse","cm"],["bmi","IMC",""]];
+var M=[["weight","Poids","kg"],["waist","Tour de taille","cm"],["hips","Hanches","cm"],["chest","Poitrine","cm"],["arm","Bras","cm"],["thigh","Cuisse","cm"],["bmi","IMC",""]];
 var FIELDS=["weight","waist","hips","chest","arm","thigh"];
 var cfg=window.APP_CONFIG||{},sb=null,auth=null,db=null,user=null,pendingName="";
 if(cfg.FIREBASE&&cfg.FIREBASE.apiKey&&window.firebase){try{window.firebase.initializeApp(cfg.FIREBASE);auth=window.firebase.auth();db=window.firebase.firestore();sb=true}catch(e){sb=null}}
@@ -181,7 +188,7 @@ function renderChart(){
 function renderHist(){
  var es=sorted().reverse(),h=$("hist");
  if(!es.length){h.innerHTML='<div class="empty">Votre historique apparaîtra ici.</div>';return}
- var t='<table><thead><tr><th>Date</th><th>Poids</th><th>Taille</th><th>Hanches</th><th>Poitrine</th><th>Bras</th><th>Cuisse</th><th>IMC</th><th></th></tr></thead><tbody>';
+ var t='<table><thead><tr><th>Date</th><th>Poids</th><th>Tour de taille</th><th>Hanches</th><th>Poitrine</th><th>Bras</th><th>Cuisse</th><th>IMC</th><th></th></tr></thead><tbody>';
  es.forEach(function(e){var b=bmi(e);
   function c(v){return '<td>'+(v==null?"–":f1(v))+'</td>'}
   t+='<tr><td title="'+(e.note?String(e.note).replace(/"/g,"&quot;"):"")+'">'+fr(e.date)+'</td>'+c(e.weight)+c(e.waist)+c(e.hips)+c(e.chest)+c(e.arm)+c(e.thigh)+c(b)+
@@ -300,6 +307,38 @@ $("imp").onclick=function(){
   persist();render();sync();$("bkmsg").textContent=d.entries.length+" mesure(s) importée(s) et fusionnées."}
  catch(e){$("bkmsg").textContent="Ce texte n’est pas une sauvegarde valide."}};
 
+/* ---- vérification des fichiers ---- */
+var FILES=[["index.html","v"],["config.js","m"],["sw.js","m"],["manifest.webmanifest"],["icon.svg"],["icon-192.png"],["icon-512.png"],["apple-touch-icon.png"],["firebase-app-compat.js"],["firebase-auth-compat.js"],["firebase-firestore-compat.js"]];
+function mm(v){return String(v).split(".").slice(0,2).join(".")}
+async function checkFiles(manual){
+ var box=$("fcheck");
+ function show(cls,html){box.className="alert"+(cls?" "+cls:"");box.innerHTML=html;box.hidden=false}
+ if(location.protocol.indexOf("http")!==0){if(manual)show("","<b>Vérification impossible</b> : ouvrez l’appli depuis son adresse web.");return}
+ if(!navigator.onLine){if(manual)show("","<b>Vérification impossible</b> hors connexion.");return}
+ var bad=[],upd="";
+ if(!window.APP_CONFIG)bad.push("config.js : illisible ou erreur de syntaxe (la configuration n’a pas été chargée)");
+ else if(!(cfg.FIREBASE&&cfg.FIREBASE.apiKey))bad.push("config.js : les valeurs Firebase sont vides");
+ else if(!window.firebase)bad.push("Les fichiers firebase-…-compat.js ne sont pas chargés");
+ for(var i=0;i<FILES.length;i++){var f=FILES[i];
+  try{
+   if(f[1]){
+    var r=await fetch(f[0]+"?chk="+Date.now(),{cache:"no-store"});
+    if(!r.ok){bad.push(f[0]+" : fichier manquant");continue}
+    var t=await r.text();
+    if(f[1]==="v"){var m=t.match(/var VERSION="([^"]+)"/);if(m&&m[1]!==VERSION)upd=m[1]}
+    else{var m2=t.match(/app-version:\s*([0-9.]+)/);
+     if(!m2)bad.push(f[0]+" : version non reconnue (ancien fichier ?)");
+     else if(mm(m2[1])!==mm(VERSION))bad.push(f[0]+" : version "+m2[1]+" au lieu de "+mm(VERSION))}
+   }else{var h=await fetch(f[0],{method:"HEAD",cache:"no-store"});if(!h.ok)bad.push(f[0]+" : fichier manquant")}
+  }catch(e){bad.push(f[0]+" : introuvable")}
+ }
+ if(bad.length)show("","<b>À vérifier sur GitHub</b><ul>"+bad.map(function(x){return"<li>"+x+"</li>"}).join("")+"</ul>");
+ else if(upd)show("ok","<b>Mise à jour disponible</b> (v"+upd+") : fermez complètement l’appli, puis rouvrez-la.");
+ else if(manual)show("ok","<b>✓</b> Tous les fichiers sont présents et à jour (v"+VERSION+").");
+ else box.hidden=true;
+}
+$("chk").onclick=function(){checkFiles(true)};
+
 /* ---- démarrage ---- */
 async function init(){
  $("ver").textContent="v"+VERSION;$("foot").textContent="Version "+VERSION+" · "+VDATE;
@@ -312,6 +351,7 @@ async function init(){
   document.addEventListener("visibilitychange",function(){if(!document.hidden)sync()});
  }
  enter();
+ setTimeout(function(){checkFiles(false)},1500);
 }
 init();
 })();
