@@ -18,6 +18,7 @@
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#14112a;--surface:#1d1940;--ink:#ece9fb;--muted:#a39ccc;--line:#342d66;--accent:#a898ff;--accent-ink:#1a1240;--soft:#2a2358;--bad:#ef8a72}}
 :root[data-theme="dark"]{color-scheme:dark;--bg:#14112a;--surface:#1d1940;--ink:#ece9fb;--muted:#a39ccc;--line:#342d66;--accent:#a898ff;--accent-ink:#1a1240;--soft:#2a2358;--bad:#ef8a72}
+[hidden]{display:none!important}
 *,*::before,*::after{box-sizing:inherit}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,"SF Pro Text","Segoe UI",sans-serif}
@@ -53,6 +54,7 @@ th{font-weight:500;color:var(--muted)}
 td button{padding:3px 8px;font-size:.8rem}
 td button.sure{color:var(--bad);border-color:var(--bad)}
 textarea{min-height:90px;font-size:.8rem}
+.who{margin:0 0 4px}
 .msg{font-size:.9rem;color:var(--muted);min-height:1.3em;margin-top:8px}
 .note{font-size:.85rem;color:var(--muted)}
 @media (prefers-reduced-motion:no-preference){button{transition:background .15s}}
@@ -61,8 +63,27 @@ textarea{min-height:90px;font-size:.8rem}
 <body>
 <main>
 <div class="brand"><img src="icon.svg" alt="" width="44" height="44"><h1>Suivi de mes mensurations</h1><span class="ver" id="ver"></span></div>
-<p class="sub">Une mesure par date, une courbe par indicateur. Tout reste enregistré sur cet appareil.</p>
+<p class="sub" id="sub"></p>
+<div class="note" id="syncst" role="status" style="margin:-12px 0 14px"></div>
 
+<section id="auth" hidden aria-labelledby="t-auth">
+<h2 id="t-auth">Mon compte</h2>
+<div id="auth-out">
+<p class="note" style="margin-top:0">Connectez-vous pour retrouver vos mesures sur tous vos appareils. Chaque personne a son propre compte : personne d’autre ne voit vos données.</p>
+<div class="grid">
+<div><label for="a-mail">E-mail</label><input id="a-mail" type="email" autocomplete="email" autocapitalize="off"></div>
+<div><label for="a-pass">Mot de passe (8 caractères min.)</label><input id="a-pass" type="password" autocomplete="current-password"></div>
+<div><label for="a-name">Prénom (à la création)</label><input id="a-name" type="text" autocomplete="given-name"></div>
+</div>
+<div class="row"><button class="primary" id="a-in">Se connecter</button><button id="a-up">Créer mon compte</button><button id="a-reset">Mot de passe oublié</button></div>
+</div>
+<div id="auth-in" hidden>
+<p class="who" id="who"></p>
+<div class="row"><button id="a-sync">Synchroniser</button><button id="a-out">Se déconnecter</button></div>
+</div>
+<div class="msg" id="amsg" role="status"></div>
+</section>
+<div id="app" hidden>
 <section aria-labelledby="t-add">
 <h2 id="t-add">Nouvelle mesure</h2>
 <div class="grid">
@@ -94,23 +115,33 @@ textarea{min-height:90px;font-size:.8rem}
 
 <section aria-labelledby="t-bk">
 <h2 id="t-bk">Sauvegarde</h2>
-<p class="note" style="margin-top:0">Les données sont propres à ce navigateur. Pour les garder en sécurité ou les passer sur un autre appareil, copiez le texte ci-dessous, puis collez-le là-bas.</p>
+<p class="note" style="margin-top:0">Copie de secours facultative : copiez ce texte pour garder une sauvegarde de vos mesures ou pour les réimporter plus tard.</p>
 <textarea id="bk" aria-label="Données exportées"></textarea>
 <div class="row"><button id="copy">Copier mes données</button><button id="imp">Importer ce texte</button></div>
 <div class="msg" id="bkmsg" role="status"></div>
 </section>
+</div>
 <footer id="foot"></footer>
 </main>
 
+<script src="config.js"></script>
+<script src="firebase-app-compat.js"></script>
+<script src="firebase-auth-compat.js"></script>
+<script src="firebase-firestore-compat.js"></script>
 <script>
 (function(){
-var VERSION="1.0.0",VDATE="9 décembre 2026";
-var KEY="suivi-mensurations-v1";
+var VERSION="1.2.0",VDATE="9 décembre 2026";
+var PFX="suivi-mensurations-u-";
 var M=[["weight","Poids","kg"],["waist","Taille","cm"],["hips","Hanches","cm"],["chest","Poitrine","cm"],["arm","Bras","cm"],["thigh","Cuisse","cm"],["bmi","IMC",""]];
-var S={height:"",entries:[]},cur="weight",pendingDel=null;
+var FIELDS=["weight","waist","hips","chest","arm","thigh"];
+var cfg=window.APP_CONFIG||{},sb=null,auth=null,db=null,user=null,pendingName="";
+if(cfg.FIREBASE&&cfg.FIREBASE.apiKey&&window.firebase){try{window.firebase.initializeApp(cfg.FIREBASE);auth=window.firebase.auth();db=window.firebase.firestore();sb=true}catch(e){sb=null}}
+var S,cur="weight",pendingDel=null,syncing=false,again=false;
 var $=function(i){return document.getElementById(i)};
-function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(d&&Array.isArray(d.entries))S=d}}catch(e){}}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){$("msg").textContent="Enregistrement impossible sur ce navigateur : pensez à copier vos données dans la sauvegarde."}}
+function blank(){S={height:"",name:"",entries:[],deleted:[],profDirty:false}}
+function key(){return PFX+(user?user.id:"local")}
+function load(){blank();try{var r=localStorage.getItem(key());if(r){var d=JSON.parse(r);if(d&&Array.isArray(d.entries)){S.height=d.height||"";S.name=d.name||"";S.entries=d.entries;S.deleted=d.deleted||[];S.profDirty=!!d.profDirty}}}catch(e){}}
+function persist(){try{localStorage.setItem(key(),JSON.stringify(S))}catch(e){$("msg").textContent="Enregistrement impossible sur cet appareil."}}
 function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function fr(d){var p=d.split("-");return p[2]+"/"+p[1]+"/"+p[0]}
 function num(v){var n=parseFloat(String(v).replace(",","."));return isNaN(n)?null:n}
@@ -154,25 +185,108 @@ function renderHist(){
  es.forEach(function(e){var b=bmi(e);
   function c(v){return '<td>'+(v==null?"–":f1(v))+'</td>'}
   t+='<tr><td title="'+(e.note?String(e.note).replace(/"/g,"&quot;"):"")+'">'+fr(e.date)+'</td>'+c(e.weight)+c(e.waist)+c(e.hips)+c(e.chest)+c(e.arm)+c(e.thigh)+c(b)+
-   '<td><button data-id="'+e.id+'"'+(pendingDel===e.id?' class="sure">Confirmer':'>Supprimer')+'</button></td></tr>'});
+   '<td><button data-id="'+e.date+'"'+(pendingDel===e.date?' class="sure">Confirmer':'>Supprimer')+'</button></td></tr>'});
  h.innerHTML=t+'</tbody></table>';
  Array.prototype.forEach.call(h.querySelectorAll("button"),function(b){b.onclick=function(){
   var id=b.getAttribute("data-id");
-  if(pendingDel===id){S.entries=S.entries.filter(function(e){return e.id!==id});pendingDel=null;persist();render()}
+  if(pendingDel===id){S.entries=S.entries.filter(function(e){return e.date!==id});if(user)S.deleted.push(id);pendingDel=null;persist();render();sync()}
   else{pendingDel=id;renderHist()}}});
 }
-function renderBk(){$("bk").value=JSON.stringify(S)}
+function renderBk(){$("bk").value=JSON.stringify({height:S.height,entries:S.entries.map(function(e){var o={};for(var k in e)if(k!=="dirty")o[k]=e[k];return o})})}
 function render(){renderTabs();renderChart();renderHist();renderBk()}
+function status(t){$("syncst").textContent=t}
 
+/* ---- synchronisation (Firebase) ---- */
+function tmo(p,ms){return Promise.race([p,new Promise(function(_,rej){setTimeout(function(){rej(new Error("timeout"))},ms)})])}
+async function sync(){
+ if(!sb||!user)return;
+ if(syncing){again=true;return}
+ syncing=true;status("Synchronisation…");
+ try{
+  if(!navigator.onLine)throw new Error("offline");
+  var uref=db.collection("users").doc(user.id),mref=uref.collection("measurements");
+  var batch=db.batch(),n=0,delSnap=S.deleted.slice();
+  delSnap.forEach(function(d){batch.delete(mref.doc(d));n++});
+  var dirty=S.entries.filter(function(e){return e.dirty}),snap=dirty.map(function(e){return JSON.stringify(e)});
+  dirty.forEach(function(e){var r={date:e.date,note:e.note||"",updatedAt:Date.now()};FIELDS.forEach(function(k){r[k]=e[k]==null?null:e[k]});batch.set(mref.doc(e.date),r);n++});
+  if(n){await tmo(batch.commit(),15000);
+   S.deleted=S.deleted.filter(function(d){return delSnap.indexOf(d)<0});
+   dirty.forEach(function(e,i){if(JSON.stringify(e)===snap[i])delete e.dirty})}
+  var ps=await tmo(uref.get(),15000);
+  var nm=S.name||user.name||"";
+  if(S.profDirty||!ps.exists){await tmo(uref.set({prenom:nm,height_cm:num(S.height)},{merge:true}),15000);S.name=nm;S.profDirty=false}
+  else{var pd=ps.data();S.height=pd.height_cm||S.height;S.name=pd.prenom||nm}
+  var ms=await tmo(mref.orderBy("date").get(),15000);
+  var keep=S.entries.filter(function(e){return e.dirty}),kd=keep.map(function(e){return e.date});
+  var rem=ms.docs.map(function(d){var r=d.data(),o={date:r.date||d.id,note:r.note||""};FIELDS.forEach(function(k){o[k]=r[k]==null?null:Number(r[k])});return o})
+   .filter(function(o){return kd.indexOf(o.date)<0&&S.deleted.indexOf(o.date)<0});
+  S.entries=rem.concat(keep);
+  persist();render();showWho();$("f-height").value=S.height||"";
+  var d=new Date();status("Synchronisé à "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"));
+ }catch(e){persist();status("Hors connexion : vos mesures restent sur cet appareil et seront envoyées dès que possible.")}
+ syncing=false;if(again){again=false;sync()}
+}
+
+/* ---- compte ---- */
+function amsg(t){$("amsg").textContent=t}
+function errFr(e){var c=(e&&e.code)||"";
+ if(/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c))return "E-mail ou mot de passe incorrect.";
+ if(c==="auth/email-already-in-use")return "Un compte existe déjà avec cet e-mail : connectez-vous.";
+ if(c==="auth/weak-password")return "Mot de passe trop court (8 caractères minimum).";
+ if(c==="auth/invalid-email")return "Adresse e-mail invalide.";
+ if(c==="auth/too-many-requests")return "Trop d’essais, patientez un instant.";
+ if(c==="auth/network-request-failed")return "Pas de connexion internet.";
+ if(c==="auth/operation-not-allowed")return "La connexion par e-mail n’est pas activée dans Firebase (Authentication > Mode de connexion).";
+ return "Échec : "+((e&&e.message)||c)}
+function norm(u){return u?{id:u.uid,email:u.email,name:u.displayName||""}:null}
+function showWho(){if(user)$("who").textContent="Connecté : "+(S.name?S.name+" ("+user.email+")":user.email)}
+function enter(){
+ var logged=!sb||!!user;
+ $("auth").hidden=!sb;$("auth-out").hidden=!!user;$("auth-in").hidden=!user;$("app").hidden=!logged;
+ if(!logged){status("");return}
+ load();
+ if(pendingName){S.name=pendingName;S.profDirty=true;persist();pendingName=""}
+ $("f-height").value=S.height||"";showWho();render();sync();
+}
+$("a-in").onclick=async function(){
+ var em=$("a-mail").value.trim(),pw=$("a-pass").value;
+ if(!em||!pw){amsg("Saisissez votre e-mail et votre mot de passe.");return}
+ amsg("Connexion…");
+ try{var r=await auth.signInWithEmailAndPassword(em,pw);user=norm(r.user);$("a-pass").value="";amsg("");enter()}
+ catch(e){amsg(errFr(e))}};
+$("a-up").onclick=async function(){
+ var em=$("a-mail").value.trim(),pw=$("a-pass").value,nmv=$("a-name").value.trim();
+ if(!em||pw.length<8){amsg("Saisissez un e-mail et un mot de passe de 8 caractères minimum.");return}
+ amsg("Création du compte…");
+ try{var r=await auth.createUserWithEmailAndPassword(em,pw);
+  if(nmv){try{await r.user.updateProfile({displayName:nmv})}catch(e){}}
+  user=norm(r.user);user.name=nmv;pendingName=nmv;$("a-pass").value="";amsg("");enter()}
+ catch(e){amsg(errFr(e))}};
+$("a-reset").onclick=async function(){
+ var em=$("a-mail").value.trim();
+ if(!em){amsg("Saisissez d’abord votre e-mail, puis cliquez sur « Mot de passe oublié ».");return}
+ try{await auth.sendPasswordResetEmail(em);amsg("Si un compte existe avec cet e-mail, un lien de réinitialisation vient d’être envoyé.")}
+ catch(e){amsg(errFr(e))}};
+$("a-sync").onclick=function(){sync()};
+$("a-out").onclick=async function(){
+ await sync();
+ if(S.deleted.length||S.entries.some(function(e){return e.dirty})){amsg("Des mesures ne sont pas encore envoyées. Reconnectez-vous à internet avant de vous déconnecter.");return}
+ try{localStorage.removeItem(key())}catch(e){}
+ try{await auth.signOut()}catch(e){}
+ user=null;blank();amsg("");status("");enter()};
+
+/* ---- saisie ---- */
 $("save").onclick=function(){
- var e={id:String(Date.now()),date:$("f-date").value||today(),weight:num($("f-weight").value),waist:num($("f-waist").value),hips:num($("f-hips").value),chest:num($("f-chest").value),arm:num($("f-arm").value),thigh:num($("f-thigh").value),note:$("f-note").value.trim()};
- var h=num($("f-height").value);if(h)S.height=h;
- if([e.weight,e.waist,e.hips,e.chest,e.arm,e.thigh].every(function(v){return v==null})){$("msg").textContent="Saisissez au moins une valeur avant d’enregistrer.";return}
+ var e={date:$("f-date").value||today(),note:$("f-note").value.trim(),dirty:true};
+ FIELDS.forEach(function(k){e[k]=num($("f-"+k).value)});
+ var h=num($("f-height").value);if(h&&h!==num(S.height)){S.height=h;S.profDirty=true}
+ if(FIELDS.every(function(k){return e[k]==null})){$("msg").textContent="Saisissez au moins une valeur avant d’enregistrer.";return}
  var same=S.entries.filter(function(x){return x.date===e.date})[0];
- if(same){["weight","waist","hips","chest","arm","thigh"].forEach(function(k){if(e[k]!=null)same[k]=e[k]});if(e.note)same.note=e.note;$("msg").textContent="Mesure du "+fr(e.date)+" mise à jour."}
+ if(same){FIELDS.forEach(function(k){if(e[k]!=null)same[k]=e[k]});if(e.note)same.note=e.note;same.dirty=true;$("msg").textContent="Mesure du "+fr(e.date)+" mise à jour."}
  else{S.entries.push(e);$("msg").textContent="Mesure du "+fr(e.date)+" enregistrée."}
- ["weight","waist","hips","chest","arm","thigh","note"].forEach(function(k){$("f-"+k).value=""});
- persist();render();
+ S.deleted=S.deleted.filter(function(d){return d!==e.date});
+ FIELDS.concat(["note"]).forEach(function(k){$("f-"+k).value=""});
+ persist();render();sync();
 };
 $("copy").onclick=function(){var t=$("bk");t.select();var ok=false;
  try{if(navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true}}catch(e){}
@@ -180,12 +294,26 @@ $("copy").onclick=function(){var t=$("bk");t.select();var ok=false;
  $("bkmsg").textContent=ok?"Données copiées. Collez-les dans un fichier ou un message pour les garder.":"Sélectionnez le texte et copiez-le manuellement."};
 $("imp").onclick=function(){
  try{var d=JSON.parse($("bk").value);if(!d||!Array.isArray(d.entries))throw 0;
-  S={height:d.height||"",entries:d.entries};persist();render();$("bkmsg").textContent=S.entries.length+" mesure(s) importée(s).";if(S.height)$("f-height").value=S.height}
+  d.entries.forEach(function(x){if(!x.date)return;var o={date:x.date,note:x.note||"",dirty:true};FIELDS.forEach(function(k){o[k]=x[k]==null?null:x[k]});
+   S.entries=S.entries.filter(function(e){return e.date!==o.date});S.entries.push(o)});
+  if(d.height){S.height=d.height;S.profDirty=true;$("f-height").value=d.height}
+  persist();render();sync();$("bkmsg").textContent=d.entries.length+" mesure(s) importée(s) et fusionnées."}
  catch(e){$("bkmsg").textContent="Ce texte n’est pas une sauvegarde valide."}};
 
-$("ver").textContent="v"+VERSION;$("foot").textContent="Version "+VERSION+" · "+VDATE;
-if("serviceWorker" in navigator&&location.protocol==="https:"){try{navigator.serviceWorker.register("sw.js?v="+VERSION)}catch(e){}}
-load();$("f-date").value=today();if(S.height)$("f-height").value=S.height;render();
+/* ---- démarrage ---- */
+async function init(){
+ $("ver").textContent="v"+VERSION;$("foot").textContent="Version "+VERSION+" · "+VDATE;
+ $("sub").textContent=sb?"Une mesure par date, une courbe par indicateur. Vos données vous suivent sur tous vos appareils.":"Une mesure par date, une courbe par indicateur. Tout reste enregistré sur cet appareil.";
+ $("f-date").value=today();
+ if("serviceWorker" in navigator&&location.protocol==="https:"){try{navigator.serviceWorker.register("sw.js?v="+VERSION)}catch(e){}}
+ if(sb){
+  await new Promise(function(res){var un=auth.onAuthStateChanged(function(u){un();user=norm(u);res()},function(){res()})});
+  window.addEventListener("online",sync);
+  document.addEventListener("visibilitychange",function(){if(!document.hidden)sync()});
+ }
+ enter();
+}
+init();
 })();
 </script>
 </body>
