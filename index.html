@@ -33,8 +33,8 @@ h2{font-size:1.05rem;margin:0 0 12px}
 section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:3px}
-input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
-input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button{font:inherit;font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 14px;cursor:pointer}
 button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
@@ -55,6 +55,9 @@ td button{padding:3px 8px;font-size:.8rem}
 td button.sure{color:var(--bad);border-color:var(--bad)}
 textarea{min-height:90px;font-size:.8rem}
 .who{margin:0 0 4px}
+details{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+summary{cursor:pointer;font-weight:500}
+td button.lnk{border:none;background:none;padding:0;color:var(--accent);text-decoration:underline;font:inherit}
 .alert{border:1px solid var(--bad);border-radius:12px;padding:12px 16px;margin-bottom:16px;background:var(--surface);font-size:.9rem}
 .alert b{color:var(--bad)}
 .alert ul{margin:6px 0 0;padding-left:20px}
@@ -102,6 +105,7 @@ textarea{min-height:90px;font-size:.8rem}
 <div><label for="f-thigh">Cuisse (cm)</label><input id="f-thigh" type="number" step="0.5" inputmode="decimal"></div>
 <div><label for="f-height">Ma taille (cm)</label><input id="f-height" type="number" step="1" inputmode="numeric"></div>
 </div>
+<div id="extra"></div>
 <div style="margin-top:10px"><label for="f-note">Note (facultatif)</label><input id="f-note" type="text" maxlength="120"></div>
 <div class="row"><button class="primary" id="save">Enregistrer la mesure</button></div>
 <div class="msg" id="msg" role="status"></div>
@@ -109,7 +113,7 @@ textarea{min-height:90px;font-size:.8rem}
 
 <section aria-labelledby="t-chart">
 <h2 id="t-chart">Évolution</h2>
-<div class="tabs" id="tabs"></div>
+<div style="margin-bottom:12px"><label for="metric">Indicateur</label><select id="metric"></select></div>
 <div class="stats" id="stats"></div>
 <div id="chart"></div>
 </section>
@@ -137,13 +141,22 @@ textarea{min-height:90px;font-size:.8rem}
 <script src="firebase-firestore-compat.js"></script>
 <script>
 (function(){
-var VERSION="1.2.1",VDATE="10 décembre 2026";
+var VERSION="1.3.0",VDATE="10 décembre 2026";
 var PFX="suivi-mensurations-u-";
-var M=[["weight","Poids","kg"],["waist","Tour de taille","cm"],["hips","Hanches","cm"],["chest","Poitrine","cm"],["arm","Bras","cm"],["thigh","Cuisse","cm"],["bmi","IMC",""]];
-var FIELDS=["weight","waist","hips","chest","arm","thigh"];
+var META=[];
+function add(g,list){list.forEach(function(x){META.push({k:x[0],l:x[1],u:x[2]||"",d:x[3]==null?1:x[3],g:g})})}
+add("Poids et IMC",[["weight","Poids","kg",2],["bmi","IMC",""]]);
+add("Mensurations au mètre",[["waist","Tour de taille","cm"],["hips","Hanches","cm"],["chest","Poitrine","cm"],["arm","Bras","cm"],["thigh","Cuisse","cm"]]);
+add("Composition (balance)",[["fat_kg","Masse grasse","kg"],["fat_pct","Taux de graisse","%"],["muscle_kg","Masse musculaire","kg"],["skel_kg","Muscle squelettique","kg"]]);
+add("Santé (balance)",[["visc","Graisse viscérale (grade)","",0],["water_kg","Poids de l’eau","kg"],["bmr","Métabolisme de base","kcal",0],["body_age","Âge du corps","ans",0],["score","Score corporel","/100",0]]);
+add("Détails (balance)",[["bone_kg","Masse osseuse","kg"],["protein_kg","Masse de protéines","kg"],["subfat_pct","Graisse sous-cutanée","%"],["asmi","ASMI","kg/m²"],["whr","Rapport taille/hanches","",2]]);
+add("Graisse par membre",[["fat_la","Bras gauche","kg"],["fat_ra","Bras droit","kg"],["fat_tr","Tronc","kg"],["fat_ll","Jambe gauche","kg"],["fat_rl","Jambe droite","kg"]]);
+add("Muscle par membre",[["mus_la","Bras gauche","kg"],["mus_ra","Bras droit","kg"],["mus_tr","Tronc","kg"],["mus_ll","Jambe gauche","kg"],["mus_rl","Jambe droite","kg"]]);
+var FIELDS=META.filter(function(m){return m.k!=="bmi"}).map(function(m){return m.k});
+var EXTRA=["Composition (balance)","Santé (balance)","Détails (balance)","Graisse par membre","Muscle par membre"];
 var cfg=window.APP_CONFIG||{},sb=null,auth=null,db=null,user=null,pendingName="";
 if(cfg.FIREBASE&&cfg.FIREBASE.apiKey&&window.firebase){try{window.firebase.initializeApp(cfg.FIREBASE);auth=window.firebase.auth();db=window.firebase.firestore();sb=true}catch(e){sb=null}}
-var S,cur="weight",pendingDel=null,syncing=false,again=false;
+var S,cur="weight",pendingDel=null,expanded=null,syncing=false,again=false;
 var $=function(i){return document.getElementById(i)};
 function blank(){S={height:"",name:"",entries:[],deleted:[],profDirty:false}}
 function key(){return PFX+(user?user.id:"local")}
@@ -152,53 +165,75 @@ function persist(){try{localStorage.setItem(key(),JSON.stringify(S))}catch(e){$(
 function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function fr(d){var p=d.split("-");return p[2]+"/"+p[1]+"/"+p[0]}
 function num(v){var n=parseFloat(String(v).replace(",","."));return isNaN(n)?null:n}
+function fn(n,d){var p=Math.pow(10,d==null?1:d);return (Math.round(n*p)/p).toString().replace(".",",")}
+function esc(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 function f1(n){return (Math.round(n*10)/10).toString().replace(".",",")}
 function bmi(e){var h=num(S.height);if(!h||!e.weight)return null;var m=h/100;return e.weight/(m*m)}
 function val(e,k){return k==="bmi"?bmi(e):(e[k]==null?null:e[k])}
 function sorted(){return S.entries.slice().sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0})}
 
-function renderTabs(){
- $("tabs").innerHTML="";
- M.forEach(function(m){var b=document.createElement("button");b.textContent=m[1];b.setAttribute("aria-pressed",m[0]===cur);
-  b.onclick=function(){cur=m[0];render()};$("tabs").appendChild(b)});
-}
+function renderTabs(){$("metric").value=cur}
 function renderChart(){
- var m=M.filter(function(x){return x[0]===cur})[0],u=m[2]?" "+m[2]:"";
+ var m=META.filter(function(x){return x.k===cur})[0],u=m.u?" "+m.u:"";
  var pts=sorted().map(function(e){return{d:e.date,v:val(e,cur)}}).filter(function(p){return p.v!=null});
  var st=$("stats"),ch=$("chart");
  if(cur==="bmi"&&!num(S.height)){st.innerHTML="";ch.innerHTML='<div class="empty">Renseignez votre taille (cm) dans une mesure pour calculer l’IMC.</div>';return}
- if(!pts.length){st.innerHTML="";ch.innerHTML='<div class="empty">Aucune valeur pour l’instant. Ajoutez une première mesure ci-dessus.</div>';return}
+ if(!pts.length){st.innerHTML="";ch.innerHTML='<div class="empty">Aucune valeur pour cet indicateur pour l’instant.</div>';return}
  var a=pts[0].v,z=pts[pts.length-1].v,diff=z-a;
- st.innerHTML='<div><b>'+f1(a)+u+'</b><span>Départ</span></div><div><b>'+f1(z)+u+'</b><span>Dernière mesure</span></div><div><b>'+(diff>0?"+":"")+f1(diff)+u+'</b><span>Variation</span></div>';
+ st.innerHTML='<div><b>'+fn(a,m.d)+u+'</b><span>Départ</span></div><div><b>'+fn(z,m.d)+u+'</b><span>Dernière mesure</span></div><div><b>'+(diff>0?"+":"")+fn(diff,m.d)+u+'</b><span>Variation</span></div>';
  if(pts.length<2){ch.innerHTML='<div class="empty">Ajoutez une deuxième mesure pour voir la courbe.</div>';return}
- var W=600,H=250,L=44,R=14,T=14,B=30;
- var vs=pts.map(function(p){return p.v}),mn=Math.min.apply(null,vs),mx=Math.max.apply(null,vs);
- if(mx-mn<1){mn-=.5;mx+=.5}var pad=(mx-mn)*.12;mn-=pad;mx+=pad;
+ var W=600,H=250,L=48,R=14,T=14,B=30;
+ var vs=pts.map(function(p){return p.v}),mn=Math.min.apply(null,vs),mx=Math.max.apply(null,vs),ms=m.d>=2?0.1:1;
+ if(mx-mn<ms){mn-=ms/2;mx+=ms/2}var pad=(mx-mn)*.12;mn-=pad;mx+=pad;
  var t0=new Date(pts[0].d).getTime(),t1=new Date(pts[pts.length-1].d).getTime(),span=(t1-t0)||1;
  function X(d){return L+(new Date(d).getTime()-t0)/span*(W-L-R)}
  function Y(v){return T+(1-(v-mn)/(mx-mn))*(H-T-B)}
- var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Courbe : '+m[1]+'">';
+ var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Courbe : '+esc(m.l)+'">';
  for(var i=0;i<4;i++){var gv=mn+(mx-mn)*i/3,gy=Y(gv);
-  s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+gy+'" y2="'+gy+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(gy+4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+f1(gv)+'</text>'}
+  s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+gy+'" y2="'+gy+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(gy+4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+fn(gv,m.d)+'</text>'}
  s+='<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" points="'+pts.map(function(p){return X(p.d).toFixed(1)+","+Y(p.v).toFixed(1)}).join(" ")+'"/>';
- pts.forEach(function(p){s+='<circle cx="'+X(p.d).toFixed(1)+'" cy="'+Y(p.v).toFixed(1)+'" r="4" fill="var(--accent)"><title>'+fr(p.d)+" : "+f1(p.v)+u+'</title></circle>'});
+ pts.forEach(function(p){s+='<circle cx="'+X(p.d).toFixed(1)+'" cy="'+Y(p.v).toFixed(1)+'" r="4" fill="var(--accent)"><title>'+fr(p.d)+" : "+fn(p.v,m.d)+u+'</title></circle>'});
  s+='<text x="'+L+'" y="'+(H-8)+'" font-size="11" fill="var(--muted)">'+fr(pts[0].d)+'</text><text x="'+(W-R)+'" y="'+(H-8)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+fr(pts[pts.length-1].d)+'</text></svg>';
  ch.innerHTML=s;
 }
 function renderHist(){
  var es=sorted().reverse(),h=$("hist");
  if(!es.length){h.innerHTML='<div class="empty">Votre historique apparaîtra ici.</div>';return}
- var t='<table><thead><tr><th>Date</th><th>Poids</th><th>Tour de taille</th><th>Hanches</th><th>Poitrine</th><th>Bras</th><th>Cuisse</th><th>IMC</th><th></th></tr></thead><tbody>';
- es.forEach(function(e){var b=bmi(e);
-  function c(v){return '<td>'+(v==null?"–":f1(v))+'</td>'}
-  t+='<tr><td title="'+(e.note?String(e.note).replace(/"/g,"&quot;"):"")+'">'+fr(e.date)+'</td>'+c(e.weight)+c(e.waist)+c(e.hips)+c(e.chest)+c(e.arm)+c(e.thigh)+c(b)+
-   '<td><button data-id="'+e.date+'"'+(pendingDel===e.date?' class="sure">Confirmer':'>Supprimer')+'</button></td></tr>'});
+ var t='<table><thead><tr><th>Date</th><th>Poids</th><th>Tour de taille</th><th>Graisse %</th><th>Muscle kg</th><th>IMC</th><th></th></tr></thead><tbody>';
+ es.forEach(function(e){var b=bmi(e),open=expanded===e.date;
+  function c(v){return '<td>'+(v==null?"–":fn(v))+'</td>'}
+  t+='<tr><td><button class="lnk" data-det="'+e.date+'" aria-expanded="'+open+'">'+fr(e.date)+'</button></td>'+c(e.weight)+c(e.waist)+c(e.fat_pct)+c(e.muscle_kg)+c(b)+
+   '<td><button data-id="'+e.date+'"'+(pendingDel===e.date?' class="sure">Confirmer':'>Supprimer')+'</button></td></tr>';
+  if(open){var parts=META.filter(function(m){return m.k!=="bmi"&&e[m.k]!=null}).map(function(m){return esc(m.g.indexOf("par membre")>0?m.g+" – "+m.l:m.l)+" : "+fn(e[m.k],m.d)+(m.u?" "+m.u:"")});
+   if(e.note)parts.push("Note : "+esc(e.note));
+   t+='<tr><td colspan="7" style="text-align:left;white-space:normal;color:var(--muted)">'+(parts.join(" · ")||"Aucun détail")+'</td></tr>'}
+ });
  h.innerHTML=t+'</tbody></table>';
- Array.prototype.forEach.call(h.querySelectorAll("button"),function(b){b.onclick=function(){
+ Array.prototype.forEach.call(h.querySelectorAll("button[data-det]"),function(b){b.onclick=function(){var d=b.getAttribute("data-det");expanded=expanded===d?null:d;renderHist()}});
+ Array.prototype.forEach.call(h.querySelectorAll("button[data-id]"),function(b){b.onclick=function(){
   var id=b.getAttribute("data-id");
   if(pendingDel===id){S.entries=S.entries.filter(function(e){return e.date!==id});if(user)S.deleted.push(id);pendingDel=null;persist();render();sync()}
   else{pendingDel=id;renderHist()}}});
 }
+function buildMetric(){var sel=$("metric"),last="",og=null;
+ META.forEach(function(m){if(m.g!==last){og=document.createElement("optgroup");og.label=m.g;sel.appendChild(og);last=m.g}
+  var o=document.createElement("option");o.value=m.k;o.textContent=m.l;og.appendChild(o)});
+ sel.onchange=function(){cur=sel.value;render()}}
+function buildExtra(){var box=$("extra");
+ EXTRA.forEach(function(g){var det=document.createElement("details"),sm=document.createElement("summary");sm.textContent=g;det.appendChild(sm);
+  var gr=document.createElement("div");gr.className="grid";gr.style.marginTop="10px";
+  META.filter(function(m){return m.g===g}).forEach(function(m){var d=document.createElement("div"),lb=document.createElement("label"),inp=document.createElement("input");
+   lb.htmlFor="f-"+m.k;lb.textContent=m.l+(m.u?" ("+m.u+")":"");inp.id="f-"+m.k;inp.type="number";inp.step="any";inp.setAttribute("inputmode","decimal");
+   d.appendChild(lb);d.appendChild(inp);gr.appendChild(d)});
+  det.appendChild(gr);box.appendChild(det)})}
+function fromUrl(){
+ try{var q=new URLSearchParams(location.search);if(!q.toString())return;var got=[],al={poids:"weight",graisse:"fat_pct"};
+  q.forEach(function(val,key){var k=al[key]||key;if(FIELDS.indexOf(k)<0)return;var v=num(val);if(v==null)return;
+   if(k==="fat_pct"&&v>0&&v<=1)v=v*100;$("f-"+k).value=Math.round(v*100)/100;
+   var m=META.filter(function(x){return x.k===k})[0];got.push(m.l)});
+  var d=q.get("date");if(d&&/^\d{4}-\d{2}-\d{2}$/.test(d))$("f-date").value=d;
+  if(got.length)$("msg").textContent="Valeurs reçues : "+got.join(", ")+". Vérifiez, puis enregistrez.";
+  if(window.history&&history.replaceState)history.replaceState(null,"",location.pathname)}catch(e){}}
 function renderBk(){$("bk").value=JSON.stringify({height:S.height,entries:S.entries.map(function(e){var o={};for(var k in e)if(k!=="dirty")o[k]=e[k];return o})})}
 function render(){renderTabs();renderChart();renderHist();renderBk()}
 function status(t){$("syncst").textContent=t}
@@ -301,8 +336,10 @@ $("copy").onclick=function(){var t=$("bk");t.select();var ok=false;
  $("bkmsg").textContent=ok?"Données copiées. Collez-les dans un fichier ou un message pour les garder.":"Sélectionnez le texte et copiez-le manuellement."};
 $("imp").onclick=function(){
  try{var d=JSON.parse($("bk").value);if(!d||!Array.isArray(d.entries))throw 0;
-  d.entries.forEach(function(x){if(!x.date)return;var o={date:x.date,note:x.note||"",dirty:true};FIELDS.forEach(function(k){o[k]=x[k]==null?null:x[k]});
-   S.entries=S.entries.filter(function(e){return e.date!==o.date});S.entries.push(o)});
+  d.entries.forEach(function(x){if(!x.date)return;
+   var same=S.entries.filter(function(e){return e.date===x.date})[0];
+   if(same){FIELDS.forEach(function(k){if(x[k]!=null)same[k]=x[k]});if(x.note)same.note=x.note;same.dirty=true}
+   else{var o={date:x.date,note:x.note||"",dirty:true};FIELDS.forEach(function(k){o[k]=x[k]==null?null:x[k]});S.entries.push(o)}});
   if(d.height){S.height=d.height;S.profDirty=true;$("f-height").value=d.height}
   persist();render();sync();$("bkmsg").textContent=d.entries.length+" mesure(s) importée(s) et fusionnées."}
  catch(e){$("bkmsg").textContent="Ce texte n’est pas une sauvegarde valide."}};
@@ -344,6 +381,7 @@ async function init(){
  $("ver").textContent="v"+VERSION;$("foot").textContent="Version "+VERSION+" · "+VDATE;
  $("sub").textContent=sb?"Une mesure par date, une courbe par indicateur. Vos données vous suivent sur tous vos appareils.":"Une mesure par date, une courbe par indicateur. Tout reste enregistré sur cet appareil.";
  $("f-date").value=today();
+ buildMetric();buildExtra();fromUrl();
  if("serviceWorker" in navigator&&location.protocol==="https:"){try{navigator.serviceWorker.register("sw.js?v="+VERSION)}catch(e){}}
  if(sb){
   await new Promise(function(res){var un=auth.onAuthStateChanged(function(u){un();user=norm(u);res()},function(){res()})});
