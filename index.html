@@ -183,7 +183,7 @@ td button.lnk{border:none;background:none;padding:0;color:var(--accent);text-dec
 <script src="firebase-firestore-compat.js"></script>
 <script>
 (function(){
-var VERSION="1.5.1",VDATE="10 décembre 2026";
+var VERSION="1.5.2",VDATE="10 décembre 2026";
 var PFX="suivi-mensurations-u-";
 var META=[];
 function add(g,list){list.forEach(function(x){META.push({k:x[0],l:x[1],u:x[2]||"",d:x[3]==null?1:x[3],g:g})})}
@@ -202,11 +202,14 @@ var S,cur="weight",pendingDel=null,expanded=null,syncing=false,again=false;
 var $=function(i){return document.getElementById(i)};
 function blank(){S={height:"",name:"",entries:[],deleted:[],profDirty:false}}
 function key(){return PFX+(user?user.id:"local")}
-function load(){blank();try{var r=localStorage.getItem(key());if(r){var d=JSON.parse(r);if(d&&Array.isArray(d.entries)){S.height=d.height||"";S.name=d.name||"";S.entries=d.entries;S.deleted=d.deleted||[];S.profDirty=!!d.profDirty}}}catch(e){}}
+function load(){blank();try{var r=localStorage.getItem(key());if(r){var d=JSON.parse(r);if(d&&Array.isArray(d.entries)){S.height=cleanNum(d.height)||"";S.name=typeof d.name==="string"?d.name.slice(0,60):"";S.entries=d.entries.map(function(e){var o=cleanEntry(e);if(o&&e&&e.dirty)o.dirty=true;return o}).filter(Boolean);S.deleted=(Array.isArray(d.deleted)?d.deleted:[]).filter(okDate);S.profDirty=!!d.profDirty}}}catch(e){}}
 function persist(){try{localStorage.setItem(key(),JSON.stringify(S))}catch(e){$("msg").textContent="Enregistrement impossible sur cet appareil."}}
 function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function fr(d){var p=d.split("-");return p[2]+"/"+p[1]+"/"+p[0]}
 function num(v){var n=parseFloat(String(v).replace(",","."));return isNaN(n)?null:n}
+function okDate(d){return typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)}
+function cleanNum(v){var n=typeof v==="number"?v:(typeof v==="string"?parseFloat(v.replace(",",".")):NaN);return isFinite(n)?n:null}
+function cleanEntry(x){if(!x||!okDate(x.date))return null;var o={date:x.date,note:typeof x.note==="string"?x.note.slice(0,200):""};FIELDS.forEach(function(k){o[k]=cleanNum(x[k])});return o}
 function fn(n,d){var p=Math.pow(10,d==null?1:d);return (Math.round(n*p)/p).toString().replace(".",",")}
 function esc(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 function f1(n){return (Math.round(n*10)/10).toString().replace(".",",")}
@@ -299,11 +302,11 @@ async function sync(){
   var ps=await tmo(uref.get(),15000);
   var nm=S.name||user.name||"";
   if(S.profDirty||!ps.exists){await tmo(uref.set({prenom:nm,height_cm:num(S.height)},{merge:true}),15000);S.name=nm;S.profDirty=false}
-  else{var pd=ps.data();S.height=pd.height_cm||S.height;S.name=pd.prenom||nm}
+  else{var pd=ps.data();S.height=cleanNum(pd.height_cm)||S.height;S.name=(typeof pd.prenom==="string"?pd.prenom.slice(0,60):"")||nm}
   var ms=await tmo(mref.orderBy("date").get(),15000);
   var keep=S.entries.filter(function(e){return e.dirty}),kd=keep.map(function(e){return e.date});
-  var rem=ms.docs.map(function(d){var r=d.data(),o={date:r.date||d.id,note:r.note||""};FIELDS.forEach(function(k){o[k]=r[k]==null?null:Number(r[k])});return o})
-   .filter(function(o){return kd.indexOf(o.date)<0&&S.deleted.indexOf(o.date)<0});
+  var rem=ms.docs.map(function(d){var r=d.data(),x={date:r.date||d.id,note:r.note};FIELDS.forEach(function(k){x[k]=r[k]});return cleanEntry(x)})
+   .filter(function(o){return o&&kd.indexOf(o.date)<0&&S.deleted.indexOf(o.date)<0});
   S.entries=rem.concat(keep);
   persist();render();showWho();$("f-height").value=S.height||"";
   var d=new Date();status("Synchronisé à "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"));
@@ -378,12 +381,13 @@ $("copy").onclick=function(){var t=$("bk");t.select();var ok=false;
  $("bkmsg").textContent=ok?"Données copiées. Collez-les dans un fichier ou un message pour les garder.":"Sélectionnez le texte et copiez-le manuellement."};
 $("imp").onclick=function(){
  try{var d=JSON.parse($("bk").value);if(!d||!Array.isArray(d.entries))throw 0;
-  d.entries.forEach(function(x){if(!x.date)return;
+  var cnt=0;
+  d.entries.forEach(function(x0){var x=cleanEntry(x0);if(!x)return;cnt++;
    var same=S.entries.filter(function(e){return e.date===x.date})[0];
    if(same){FIELDS.forEach(function(k){if(x[k]!=null)same[k]=x[k]});if(x.note)same.note=x.note;same.dirty=true}
-   else{var o={date:x.date,note:x.note||"",dirty:true};FIELDS.forEach(function(k){o[k]=x[k]==null?null:x[k]});S.entries.push(o)}});
-  if(d.height){S.height=d.height;S.profDirty=true;$("f-height").value=d.height}
-  persist();render();sync();$("bkmsg").textContent=d.entries.length+" mesure(s) importée(s) et fusionnées."}
+   else{x.dirty=true;S.entries.push(x)}});
+  var hh=cleanNum(d.height);if(hh&&hh>50&&hh<260){S.height=hh;S.profDirty=true;$("f-height").value=hh}
+  persist();render();sync();var ig=d.entries.length-cnt;$("bkmsg").textContent=cnt+" mesure(s) importée(s) et fusionnées."+(ig?" "+ig+" ignorée(s) : date ou format invalide.":"")}
  catch(e){$("bkmsg").textContent="Ce texte n’est pas une sauvegarde valide."}};
 
 var RANGE={weight:[30,400],fat_kg:[1,300],fat_pct:[2,80],muscle_kg:[5,200],skel_kg:[3,120],visc:[1,60],water_kg:[5,200],bmr:[500,5000],body_age:[5,120],score:[0,150],bone_kg:[0.5,15],protein_kg:[1,60],subfat_pct:[1,80],asmi:[2,30],whr:[0.4,2]};
@@ -486,7 +490,7 @@ async function readReport(file){
    repState("busy","Ouverture de « "+(file.name||"PDF")+" »…");
    var pdfjs=window.__pdfjs||(window.__pdfjs=await import(base+"/pdf.min.js"));
    pdfjs.GlobalWorkerOptions.workerSrc=base+"/pdf.worker.min.js";
-   var doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,np=Math.min(doc.numPages,3);
+   var doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise,np=Math.min(doc.numPages,3);
    for(var pn=1;pn<=np;pn++){
     repState("busy","Lecture de la page "+pn+" sur "+np+"…");
     var pg=await doc.getPage(pn),vp0=pg.getViewport({scale:1}),sc=Math.min(2480/vp0.width,4096/vp0.height),vp=pg.getViewport({scale:sc});
@@ -562,12 +566,12 @@ async function checkRun(manual){
  if(manual){
   var vh=$("vh"),vd=$("vdet");
   if(bad.length){box.className="alert";vh.innerHTML=crossSvg()+"<b>À vérifier sur GitHub</b>";vh.insertAdjacentHTML("afterend",'<ul class="rs">'+list+"</ul>")}
-  else if(upd){vh.innerHTML=checkSvg()+"<span><b>Mise à jour disponible</b> (v"+upd+") : fermez complètement l’appli, puis rouvrez-la.</span>";vd.open=false}
+  else if(upd){vh.innerHTML=checkSvg()+"<span><b>Mise à jour disponible</b> (v"+esc(upd)+") : fermez complètement l’appli, puis rouvrez-la.</span>";vd.open=false}
   else{vh.innerHTML=checkSvg()+"<span><b>Tout est à jour</b> · version "+VERSION+" · "+FILES.length+" fichiers vérifiés</span>";vd.open=false}
   return;
  }
  if(bad.length)show("","<b>À vérifier sur GitHub</b><ul class='rs'>"+list+"</ul>");
- else if(upd)show("ok","<b>Mise à jour disponible</b> (v"+upd+") : fermez complètement l’appli, puis rouvrez-la.");
+ else if(upd)show("ok","<b>Mise à jour disponible</b> (v"+esc(upd)+") : fermez complètement l’appli, puis rouvrez-la.");
  else box.hidden=true;
 }
 $("chk").onclick=function(){checkFiles(true)};

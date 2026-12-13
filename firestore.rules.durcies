@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    // vrai si le champ est absent, vide ou numérique
+    function numOrNull(d, k) {
+      return !(k in d) || d[k] == null || d[k] is number;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['prenom', 'height_cm'])
+        && (!('prenom' in request.resource.data)
+            || (request.resource.data.prenom is string && request.resource.data.prenom.size() <= 60))
+        && numOrNull(request.resource.data, 'height_cm');
+
+      match /measurements/{day} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.keys().hasOnly(['date', 'note', 'updatedAt', 'weight', 'waist', 'hips', 'chest', 'arm', 'thigh', 'fat_kg', 'fat_pct', 'muscle_kg', 'skel_kg', 'visc', 'water_kg', 'bmr', 'body_age', 'score', 'bone_kg', 'protein_kg', 'subfat_pct', 'asmi', 'whr', 'fat_la', 'fat_ra', 'fat_tr', 'fat_ll', 'fat_rl', 'mus_la', 'mus_ra', 'mus_tr', 'mus_ll', 'mus_rl'])
+          && request.resource.data.date == day
+          && (!('note' in request.resource.data)
+              || (request.resource.data.note is string && request.resource.data.note.size() <= 200))
+          && numOrNull(request.resource.data, 'updatedAt')
+          && numOrNull(request.resource.data, 'weight')
+          && numOrNull(request.resource.data, 'waist')
+          && numOrNull(request.resource.data, 'hips')
+          && numOrNull(request.resource.data, 'chest')
+          && numOrNull(request.resource.data, 'arm')
+          && numOrNull(request.resource.data, 'thigh')
+          && numOrNull(request.resource.data, 'fat_kg')
+          && numOrNull(request.resource.data, 'fat_pct')
+          && numOrNull(request.resource.data, 'muscle_kg')
+          && numOrNull(request.resource.data, 'skel_kg')
+          && numOrNull(request.resource.data, 'visc')
+          && numOrNull(request.resource.data, 'water_kg')
+          && numOrNull(request.resource.data, 'bmr')
+          && numOrNull(request.resource.data, 'body_age')
+          && numOrNull(request.resource.data, 'score')
+          && numOrNull(request.resource.data, 'bone_kg')
+          && numOrNull(request.resource.data, 'protein_kg')
+          && numOrNull(request.resource.data, 'subfat_pct')
+          && numOrNull(request.resource.data, 'asmi')
+          && numOrNull(request.resource.data, 'whr')
+          && numOrNull(request.resource.data, 'fat_la')
+          && numOrNull(request.resource.data, 'fat_ra')
+          && numOrNull(request.resource.data, 'fat_tr')
+          && numOrNull(request.resource.data, 'fat_ll')
+          && numOrNull(request.resource.data, 'fat_rl')
+          && numOrNull(request.resource.data, 'mus_la')
+          && numOrNull(request.resource.data, 'mus_ra')
+          && numOrNull(request.resource.data, 'mus_tr')
+          && numOrNull(request.resource.data, 'mus_ll')
+          && numOrNull(request.resource.data, 'mus_rl');
+      }
+    }
+  }
+}
